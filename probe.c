@@ -1,14 +1,17 @@
-// probe.c: can this process reach the kTLS code path that CVE-2026-145930
-// (Dirty Wrap) lives in? It only attaches the "tls" upper layer protocol to a
-// loopback TCP socket. It never sets TLS keys, never calls splice() and never
-// touches a file. It proves reachability, not exploitability.
+// probe.c: can this process attach kernel TLS (the "tls" upper layer protocol)
+// to a TCP socket? That is the precondition CVE-2026-145930 (Dirty Wrap) needs.
+// It never sets TLS keys, never calls splice() and never opens a target file
+// (it reads /proc/self/status and, in bond mode, writes its own uid/gid maps).
+// A successful attach is not proof that the kernel is exploitable.
 //
 //   probe ulp    attach TCP_ULP "tls" to a connected loopback socket
 //   probe bond   in a new user + network namespace, create a bond interface
 //                (bonding depends on tls, so a successful create loads tls)
 //
-// Output: one line of key=value pairs. Exit 0 when the attach (ulp) or the
-// create (bond) worked, 1 when it was refused, 2 on a setup error.
+// Output: one line of key=value pairs. uid is the effective uid. tls_before and
+// tls_after say whether /sys/module/tls was visible (1), absent (0) or could
+// not be checked (?). Exit 0 when the attach (ulp) or the create (bond)
+// worked, 1 when it was refused, 2 on a setup error.
 
 #define _GNU_SOURCE
 #include <errno.h>
@@ -28,7 +31,12 @@
 #define TCP_ULP 31
 #endif
 
-static int tls_loaded(void) { return access("/sys/module/tls", F_OK) == 0; }
+static const char *tls_loaded(void) {
+  int saved = errno;
+  const char *r = access("/sys/module/tls", F_OK) == 0 ? "1" : errno == ENOENT ? "0" : "?";
+  errno = saved;
+  return r;
+}
 
 static void status_field(const char *key, char *out, size_t n) {
   FILE *f = fopen("/proc/self/status", "r");
@@ -52,7 +60,7 @@ static void header(const char *mode) {
   char cap[32], sec[8];
   status_field("CapEff", cap, sizeof cap);
   status_field("Seccomp", sec, sizeof sec);
-  printf("mode=%s uid=%d capeff=%s seccomp=%s tls_before=%d", mode,
+  printf("mode=%s uid=%d capeff=%s seccomp=%s tls_before=%s", mode,
          (int)geteuid(), cap, sec, tls_loaded());
 }
 
@@ -72,16 +80,21 @@ static int do_ulp(void) {
     return 2;
   }
   int s = accept(l, NULL, NULL);
+  if (s < 0) {
+    printf(" setup_error=accept:%s\n", strerror(errno));
+    return 2;
+  }
   int r = setsockopt(c, IPPROTO_TCP, TCP_ULP, "tls", 3);
   int e = errno;
   char ulp[16] = "";
   socklen_t ul = sizeof ulp;
-  if (r == 0) getsockopt(c, IPPROTO_TCP, TCP_ULP, ulp, &ul);
-  printf(" ulp=%s errno=%s getsockopt_ulp=%s tls_after=%d\n",
+  if (r == 0 && getsockopt(c, IPPROTO_TCP, TCP_ULP, ulp, &ul) < 0)
+    snprintf(ulp, sizeof ulp, "error");
+  printf(" ulp=%s errno=%s getsockopt_ulp=%s tls_after=%s\n",
          r == 0 ? "ok" : "refused", r == 0 ? "0" : strerrorname_np(e),
          ulp[0] ? ulp : "-", tls_loaded());
   close(c);
-  if (s >= 0) close(s);
+  close(s);
   close(l);
   return r == 0 ? 0 : 1;
 }
@@ -100,16 +113,17 @@ static int do_bond(void) {
   if (unshare(CLONE_NEWUSER | CLONE_NEWNET) < 0) {
     // save errno first: tls_loaded() calls access(), which overwrites it
     int e = errno;
-    printf(" unshare=refused errno=%s bond=not_tried tls_after=%d\n",
+    printf(" unshare=refused errno=%s bond=not_tried tls_after=%s\n",
            strerrorname_np(e), tls_loaded());
     return 1;
   }
   char m[64];
-  write_file("/proc/self/setgroups", "deny");
+  int maps = write_file("/proc/self/setgroups", "deny") == 0;
   snprintf(m, sizeof m, "0 %d 1", (int)uid);
-  write_file("/proc/self/uid_map", m);
+  maps &= write_file("/proc/self/uid_map", m) == 0;
   snprintf(m, sizeof m, "0 %d 1", (int)gid);
-  write_file("/proc/self/gid_map", m);
+  maps &= write_file("/proc/self/gid_map", m) == 0;
+  printf(" unshare=ok maps=%s", maps ? "ok" : "failed");
 
   struct {
     struct nlmsghdr nh;
@@ -139,17 +153,22 @@ static int do_bond(void) {
 
   int fd = socket(AF_NETLINK, SOCK_RAW, NETLINK_ROUTE);
   if (fd < 0 || send(fd, &req, req.nh.nlmsg_len, 0) < 0) {
-    printf(" unshare=ok setup_error=%s\n", strerror(errno));
+    printf(" setup_error=netlink:%s\n", strerror(errno));
     return 2;
   }
   char resp[4096];
   int n = recv(fd, resp, sizeof resp, 0);
-  int err = -EIO;
+  int re = errno;
   struct nlmsghdr *h = (struct nlmsghdr *)resp;
-  if (n > 0 && NLMSG_OK(h, (unsigned)n) && h->nlmsg_type == NLMSG_ERROR)
-    err = ((struct nlmsgerr *)NLMSG_DATA(h))->error;
+  if (n < 0 || !NLMSG_OK(h, (unsigned)n) || h->nlmsg_type != NLMSG_ERROR ||
+      h->nlmsg_len < NLMSG_LENGTH(sizeof(struct nlmsgerr))) {
+    printf(" setup_error=netlink_reply:%s\n", n < 0 ? strerror(re) : "unexpected");
+    close(fd);
+    return 2;
+  }
+  int err = ((struct nlmsgerr *)NLMSG_DATA(h))->error;
   close(fd);
-  printf(" unshare=ok bond=%s errno=%s tls_after=%d\n", err == 0 ? "created" : "refused",
+  printf(" bond=%s errno=%s tls_after=%s\n", err == 0 ? "created" : "refused",
          err == 0 ? "0" : strerrorname_np(-err), tls_loaded());
   return err == 0 ? 0 : 1;
 }

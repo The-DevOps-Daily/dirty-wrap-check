@@ -1,0 +1,26 @@
+Lab notes, 2026-12-18 (UTC). Commands run from the operator machine; outputs copied as printed.
+
+1) Outside port check right after create (cloud firewall attached by droplet ID, host nftables from cloud-init):
+80 closed/timeout
+2049 closed/timeout
+6443 closed/timeout
+10250 closed/timeout
+
+2) Same check after Docker and k3s were installed (k3s listens on *:6443 and *:10250 on the host):
+6443 closed/timeout
+10250 closed/timeout
+2049 closed/timeout
+80 closed/timeout
+
+3) Pod seccomp audit (the jq filter in the post) against the lab k3s cluster:
+kube-system	coredns-b665f9f77-qq7gs	dirtywrap-lab-1	coredns	unset
+kube-system	local-path-provisioner-6bdf7ff66-chzdw	dirtywrap-lab-1	local-path-provisioner	unset
+
+4) docker inspect audit, one default and one --security-opt seccomp=unconfined container:
+/dw-default privileged=false securityopt=[]
+/dw-unconf privileged=false securityopt=[seccomp=unconfined]
+
+5) Teardown:
+doctl compute droplet delete -f 631363177   (dirtywrap-lab-1)
+doctl compute firewall delete -f <dirtywrap-lab-fw>
+doctl compute droplet get 631363177 -> 404 The resource you were accessing could not be found. (2026-12-18T12:55:52Z)
