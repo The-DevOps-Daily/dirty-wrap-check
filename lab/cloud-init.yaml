@@ -1,0 +1,24 @@
+#cloud-config
+write_files:
+  - path: /etc/nftables.conf
+    permissions: '0644'
+    content: |
+      flush ruleset
+      table inet filter {
+        chain input {
+          type filter hook input priority 0; policy drop;
+          iif lo accept
+          ct state established,related accept
+          ip saddr MY_IP tcp dport 22 accept
+          ip protocol icmp accept
+          iifname "docker0" accept
+          iifname "cni0" accept
+          iifname "flannel.1" accept
+          ip saddr 10.42.0.0/16 accept
+          ip saddr 172.16.0.0/12 accept
+        }
+        chain forward { type filter hook forward priority 0; policy accept; }
+        chain output { type filter hook output priority 0; policy accept; }
+      }
+runcmd:
+  - systemctl enable --now nftables

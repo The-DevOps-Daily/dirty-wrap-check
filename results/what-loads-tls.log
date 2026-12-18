@@ -1,0 +1,13 @@
+stamp: what-loads-tls.sh=860ca5abbd5f date=2026-12-18T12:35:05Z kernel=6.8.0-155-generic
+curl -sS -o /dev/null https://www.kernel.org               exit=0   tls_loaded=no requested_by=-
+apt-get update                                             exit=0   tls_loaded=no requested_by=-
+pro status                                                 exit=0   tls_loaded=yes requested_by=pro-32891 
+python3 -c import urllib.request; urllib.request.urlopen('https://www.kernel.org') exit=0   tls_loaded=yes requested_by=python3-32911 
+runuser -u alice -- python3 -c import urllib.request; urllib.request.urlopen('https://www.kernel.org') exit=0   tls_loaded=no requested_by=-
+systemctl start ua-timer.service                           exit=0   tls_loaded=no requested_by=-
+systemctl start apt-news.service                           exit=0   tls_loaded=no requested_by=-
+systemctl start esm-cache.service                          exit=0   tls_loaded=no requested_by=-
+systemctl start motd-news.service                          exit=0   tls_loaded=no requested_by=-
+timers:
+  motd-news.timer motd-news.service
+  ua-timer.timer ua-timer.service

@@ -1,0 +1,8 @@
+$ uname -r
+6.8.0-155-generic
+$ modules in modules.dep that list tls.ko as a dependency
+kernel/drivers/net/ethernet/mellanox/mlx5/core/mlx5_core.ko.zst
+kernel/drivers/net/ethernet/mellanox/mlx5/core/mlx5_dpll.ko.zst
+kernel/drivers/net/ethernet/netronome/nfp/nfp.ko.zst
+kernel/drivers/net/bonding/bonding.ko.zst
+kernel/drivers/vfio/pci/mlx5/mlx5-vfio-pci.ko.zst

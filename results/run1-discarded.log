@@ -1,0 +1,63 @@
+stamp: probe.c=646519912c70 run-matrix.sh=2c902e533853 date=2026-12-18T12:25:13Z
+kernel: 6.8.0-155-generic | Ubuntu 24.04.5 LTS
+docker: 29.1.3 | k3s version v1.37.4+k3s1 (75430119)
+apparmor_restrict_unprivileged_userns=1
+
+################ 1. no mitigation, tls not loaded
+## tls module: unloaded (absent in lsmod)
+[host root]$ /opt/dw/probe ulp
+mode=ulp uid=0 capeff=000001ffffffffff seccomp=0 tls_before=0 ulp=ok errno=0 getsockopt_ulp=tls tls_after=1
+exit=0
+## tls module: unloaded (absent in lsmod)
+[host alice]$ runuser -u alice -- /opt/dw/probe ulp
+mode=ulp uid=1000 capeff=0000000000000000 seccomp=0 tls_before=0 ulp=refused errno=ENOENT getsockopt_ulp=- tls_after=0
+exit=1
+## tls module: unloaded (absent in lsmod)
+[host alice]$ runuser -u alice -- /opt/dw/probe bond
+mode=bond uid=1000 capeff=0000000000000000 seccomp=0 tls_before=0 unshare=ok bond=refused errno=EPERM tls_after=0
+exit=1
+## tls module: unloaded (absent in lsmod)
+[host alice, apparmor userns restriction off]$ runuser -u alice -- /opt/dw/probe bond
+mode=bond uid=1000 capeff=0000000000000000 seccomp=0 tls_before=0 unshare=ok bond=created errno=0 tls_after=1
+exit=0
+## tls module: unloaded (absent in lsmod)
+[docker default, root]$ docker run --rm -v /opt/dw:/dw:ro busybox:1.37 /dw/probe ulp
+mode=ulp uid=0 capeff=00000000a80425fb seccomp=2 tls_before=0 ulp=refused errno=ENOENT getsockopt_ulp=- tls_after=0
+exit=1
+## tls module: unloaded (absent in lsmod)
+[docker default, root]$ docker run --rm -v /opt/dw:/dw:ro busybox:1.37 /dw/probe bond
+mode=bond uid=0 capeff=00000000a80425fb seccomp=2 tls_before=0 unshare=refused errno=ENOENT bond=not_tried tls_after=0
+exit=1
+## tls module: unloaded (absent in lsmod)
+[docker default, uid 1000]$ docker run --rm -u 1000 -v /opt/dw:/dw:ro busybox:1.37 /dw/probe ulp
+mode=ulp uid=1000 capeff=0000000000000000 seccomp=2 tls_before=0 ulp=refused errno=ENOENT getsockopt_ulp=- tls_after=0
+exit=1
+## tls module: unloaded (absent in lsmod)
+[docker default, uid 1000]$ docker run --rm -u 1000 -v /opt/dw:/dw:ro busybox:1.37 /dw/probe bond
+mode=bond uid=1000 capeff=0000000000000000 seccomp=2 tls_before=0 unshare=refused errno=ENOENT bond=not_tried tls_after=0
+exit=1
+## tls module: unloaded (absent in lsmod)
+[docker seccomp=unconfined, root]$ docker run --rm --security-opt seccomp=unconfined -v /opt/dw:/dw:ro busybox:1.37 /dw/probe ulp
+mode=ulp uid=0 capeff=00000000a80425fb seccomp=0 tls_before=0 ulp=refused errno=ENOENT getsockopt_ulp=- tls_after=0
+exit=1
+## tls module: unloaded (absent in lsmod)
+[docker seccomp=unconfined, root]$ docker run --rm --security-opt seccomp=unconfined -v /opt/dw:/dw:ro busybox:1.37 /dw/probe bond
+mode=bond uid=0 capeff=00000000a80425fb seccomp=0 tls_before=0 unshare=ok bond=created errno=0 tls_after=1
+exit=0
+## tls module: unloaded (absent in lsmod)
+[docker seccomp=unconfined, uid 1000]$ docker run --rm --security-opt seccomp=unconfined -u 1000 -v /opt/dw:/dw:ro busybox:1.37 /dw/probe ulp
+mode=ulp uid=1000 capeff=0000000000000000 seccomp=0 tls_before=0 ulp=refused errno=ENOENT getsockopt_ulp=- tls_after=0
+exit=1
+## tls module: unloaded (absent in lsmod)
+[docker default + NET_ADMIN, root]$ docker run --rm --cap-add NET_ADMIN -v /opt/dw:/dw:ro busybox:1.37 /dw/probe ulp
+mode=ulp uid=0 capeff=00000000a80435fb seccomp=2 tls_before=0 ulp=ok errno=0 getsockopt_ulp=tls tls_after=1
+exit=0
+## tls module: unloaded (absent in lsmod)
+[k3s pod seccomp=RuntimeDefault runAsUser=0]$ /dw/probe ulp
+mode=ulp uid=0 capeff=00000000a80425fb seccomp=2 tls_before=0 ulp=refused errno=ENOENT getsockopt_ulp=- tls_after=0
+phase=Failed
+## tls module: unloaded (absent in lsmod)
+[k3s pod seccomp=RuntimeDefault runAsUser=1000]$ /dw/probe ulp
+mode=ulp uid=1000 capeff=0000000000000000 seccomp=2 tls_before=0 ulp=refused errno=ENOENT getsockopt_ulp=- tls_after=0
+phase=Failed
+## tls module: unloaded (absent in lsmod)

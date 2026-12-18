@@ -1,0 +1,42 @@
+Evidence for "who loads tls" on the lab droplet (Ubuntu 24.04.5, DigitalOcean image
+ubuntu-24-04-x64, kernel 6.8.0-155-generic). Copied from the session terminal.
+
+1) First boot, first SSH login as root (cloud-init done, nothing else run yet):
+
+ 12:19:45 up 1 min,  1 user,  load average: 0.70, 0.38, 0.15
+Linux dirtywrap-lab-1 6.8.0-155-generic #155-Ubuntu SMP PREEMPT_DYNAMIC Wed Dec  2 12:32:28 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+tls                   155648  0
+kernel.apparmor_restrict_unprivileged_userns = 1
+kernel.unprivileged_userns_clone = 1
+status: done
+
+The first boot was not traced, so which process loaded tls on it is unknown.
+
+2) We then installed a systemd unit that enables the module:module_request and
+module:module_load tracepoints before sysinit.target, and rebooted.
+After the reboot, first SSH login as root at 44.76 s of uptime:
+
+ /proc/uptime: 46.61
+ lsmod | grep -wE "^(tls|bonding)"   -> (nothing)
+ grep -nE "tls|bond" /sys/kernel/tracing/trace  -> (nothing)
+
+ at 52.04 s of uptime: still not loaded.
+
+3) Same boot, with tracing on, candidates run one by one as root:
+
+after curl-https: not loaded
+after motd: not loaded            (run-parts /etc/update-motd.d)
+after apt-update: not loaded
+after pro-status: tls LOADED
+             pro-1542    (   1542) [000] .....    87.854792: module_request: tcp-ulp-tls wait=1 call_site=tcp_set_ulp
+        modprobe-1547    (   1547) [001] .....    87.863790: module_load: tls
+         python3-1625    (   1625) [000] .....   100.756560: module_request: tcp-ulp-tls wait=1 call_site=tcp_set_ulp
+        modprobe-1626    (   1626) [001] .....   100.764450: module_load: tls
+
+The python3 line is `python3 -c "import urllib.request; urllib.request.urlopen('https://www.kernel.org')"`
+as root after `rmmod tls`. The same command as user nobody did not load it.
+Stack of the pro request: __request_module <- tcp_set_ulp <- do_tcp_setsockopt <-
+tcp_setsockopt <- sock_common_setsockopt <- do_sock_setsockopt <- __sys_setsockopt.
+
+what-loads-tls.log repeats step 3 with a script.

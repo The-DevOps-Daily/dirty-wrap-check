@@ -1,0 +1,14 @@
+date: 2026-12-18T12:36:12Z
+$ uname -r
+6.8.0-155-generic
+$ dpkg-query -W linux-image-virtual linux-image-6.8.0-155-generic
+linux-image-6.8.0-155-generic	6.8.0-155.155
+linux-image-virtual	6.8.0-155.155
+$ apt-get changelog linux-modules-$(uname -r) | grep -c CVE-2026-145930
+0
+$ grep -c 'tls: set the copy cursor before cloning plaintext' (same changelog)
+0
+$ head -1 of that changelog
+Get:1 https://changelogs.ubuntu.com linux 6.8.0-155.155 Changelog [2770 kB]
+$ apt list --upgradable | grep linux-image
+(no newer kernel offered)

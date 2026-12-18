@@ -1,0 +1,11 @@
+[Unit]
+Description=trace module loads from early boot
+DefaultDependencies=no
+After=sys-kernel-tracing.mount
+Before=sysinit.target systemd-modules-load.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'T=/sys/kernel/tracing; [ -d $T/events ] || mount -t tracefs nodev $T; echo 8192 > $T/buffer_size_kb; echo 1 > $T/events/module/module_request/enable; echo 1 > $T/events/module/module_load/enable; echo 1 > $T/options/record-tgid; echo stacktrace > $T/events/module/module_request/trigger; echo 1 > $T/tracing_on'
+[Install]
+WantedBy=sysinit.target
