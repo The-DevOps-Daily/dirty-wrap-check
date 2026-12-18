@@ -2,7 +2,7 @@
 
 Can a process on this host, in this container or in this pod attach kernel TLS (kTLS) to a socket? That is the precondition for **CVE-2026-145930** ("Dirty Wrap").
 
-**Side effect, read first:** with `CAP_NET_ADMIN` (host root, or a container with that capability), `probe ulp` loads the `tls` module. Where user namespaces are allowed, `probe bond` loads `bonding` and `tls`. Do not run it on a host where you are trying to keep `tls` unloaded.
+**Side effect, read first:** with `CAP_NET_ADMIN` (host root, or a container with that capability), `probe ulp` loads the `tls` module. Where user namespaces and bond creation are allowed, `probe bond` can load `bonding` and `tls`. Do not run it on a host where you are trying to keep `tls` unloaded.
 
 ```bash
 gcc -O2 -static -o probe probe.c
@@ -34,7 +34,7 @@ Ubuntu 24.04.5, kernel `6.8.0-155-generic` (`CONFIG_TLS=m`, not fixed), Docker 2
 | Context | `tls` not loaded: attach | `tls` not loaded: bond path | `tls` loaded: attach |
 |---|---|---|---|
 | host, root | attached, `tls` appears | not tested | attached |
-| host, unprivileged user | refused (ENOENT) | id map write and bond refused (EPERM) | attached |
+| host, unprivileged user | refused (ENOENT) | ID map setup failed, bond refused (EPERM) | attached |
 | host, unprivileged, AppArmor userns restriction off | not tested | created, `tls` appears | not tested |
 | Docker default seccomp, root or uid 1000 | refused (ENOENT) | `unshare` refused (EPERM) | attached |
 | Docker `seccomp=unconfined`, root or uid 1000 | refused (ENOENT) | created, `tls` appears | attached |
@@ -57,8 +57,8 @@ With `user.max_user_namespaces=0` (and the AppArmor restriction off), the bond p
 |---|---|
 | `probe.c` | the probe (`ulp` and `bond` modes) |
 | `lab/up.sh`, `lab/setup-host.sh`, `lab/down.sh` | the DigitalOcean lab: one Ubuntu 24.04 droplet, SSH only from your IP (cloud firewall by droplet ID and host nftables), Docker and k3s |
-| `lab/run-matrix.sh` | every case above, as root on the lab host. It loads and unloads modules, changes two sysctls and writes to `/etc/modprobe.d/` (all restored on exit): lab hosts only. It stops if a requested module state is not reached or a pod does not finish |
-| `lab/what-loads-tls.sh` | unloads `tls`, runs one candidate program, reports who requested the module. Clears the system-wide trace buffer |
+| `lab/run-matrix.sh` | every case above, as root on the lab host. It loads and unloads `tls` and `bonding` (which takes bonded interfaces down), changes two sysctls and writes `/etc/modprobe.d/dirtywrap-test.conf`. On exit it puts the sysctls back and removes that file; it does not restore the original module state. Lab hosts only. It stops if a requested module state is not reached in the main matrix or a pod does not finish |
+| `lab/what-loads-tls.sh` | unloads `tls` and `bonding` (which takes bonded interfaces down), runs one candidate program, reports who requested the module. Clears the system-wide trace buffer. Lab hosts only |
 | `lab/modtrace.service` | turns on the module tracepoints before `sysinit.target` |
 | `summarize.py` | turns a matrix log into the Markdown table |
 
